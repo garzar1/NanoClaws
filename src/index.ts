@@ -1,6 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 
+import { startApiServer } from './api/server.js';
+
 import {
   ASSISTANT_NAME,
   CREDENTIAL_PROXY_PORT,
@@ -729,6 +731,7 @@ async function main(): Promise<void> {
   });
   queue.setProcessMessagesFn(processGroupMessages);
   bootstrapSystemTasks();
+  startApiServer();
   recoverPendingMessages();
   startMessageLoop().catch((err) => {
     logger.fatal({ err }, 'Message loop crashed unexpectedly');
