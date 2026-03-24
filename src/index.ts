@@ -208,6 +208,14 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
   };
 
   await channel.setTyping?.(chatJid, true);
+
+  // Send a quick acknowledgment so the user knows Milka is working
+  const acks = ['On it!', 'Working on it...', 'Got it, one sec...', 'Let me look into that...'];
+  const ack = acks[Math.floor(Math.random() * acks.length)];
+  channel.sendMessage(chatJid, ack).catch((err) =>
+    logger.warn({ chatJid, err }, 'Failed to send acknowledgment'),
+  );
+
   let hadError = false;
   let outputSentToUser = false;
 

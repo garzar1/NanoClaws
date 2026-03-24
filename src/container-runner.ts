@@ -102,14 +102,14 @@ function buildVolumeMounts(
       readonly: false,
     });
 
-    // Global memory directory (read-only for non-main)
+    // Global memory directory (read-write so all groups can update shared files like tasks/shopping)
     // Only directory mounts are supported, not file mounts
     const globalDir = path.join(GROUPS_DIR, 'global');
     if (fs.existsSync(globalDir)) {
       mounts.push({
         hostPath: globalDir,
         containerPath: '/workspace/global',
-        readonly: true,
+        readonly: false,
       });
     }
   }
@@ -171,6 +171,28 @@ function buildVolumeMounts(
     mounts.push({
       hostPath: gmailDir,
       containerPath: '/home/node/.gmail-mcp',
+      readonly: false, // MCP may need to refresh OAuth tokens
+    });
+  }
+
+  // Joni's Gmail credentials directories
+  for (const suffix of ['-joni', '-joni-work']) {
+    const dir = path.join(homeDir, `.gmail-mcp${suffix}`);
+    if (fs.existsSync(dir)) {
+      mounts.push({
+        hostPath: dir,
+        containerPath: `/home/node/.gmail-mcp${suffix}`,
+        readonly: false,
+      });
+    }
+  }
+
+  // Google Calendar credentials directory (for Calendar MCP inside the container)
+  const calendarDir = path.join(homeDir, '.calendar-mcp');
+  if (fs.existsSync(calendarDir)) {
+    mounts.push({
+      hostPath: calendarDir,
+      containerPath: '/home/node/.calendar-mcp',
       readonly: false, // MCP may need to refresh OAuth tokens
     });
   }
