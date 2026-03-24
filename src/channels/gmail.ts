@@ -293,7 +293,7 @@ export class GmailChannel implements Channel {
     }
 
     const mainJid = mainEntry[0];
-    const content = `[Email from ${senderName} <${senderEmail}>]\nSubject: ${subject}\n\n${body}`;
+    const content = `[Email from ${senderName} <${senderEmail}>]\nSubject: ${subject}\n\n${body}\n\n---\n[Process this email using /workspace/global/email-rules.md. Extract tasks, events, and shopping items. Log to email-log.md. Notify the user with a summary of actions taken. Do NOT just forward the email — be proactive.]`;
 
     this.opts.onMessage(mainJid, {
       id: messageId,

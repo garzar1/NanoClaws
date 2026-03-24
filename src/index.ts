@@ -27,6 +27,7 @@ import {
   PROXY_BIND_HOST,
 } from './container-runtime.js';
 import {
+  createTask,
   getAllChats,
   getAllRegisteredGroups,
   getAllSessions,
@@ -34,6 +35,7 @@ import {
   getMessagesSince,
   getNewMessages,
   getRouterState,
+  getTaskById,
   initDatabase,
   setRegisteredGroup,
   setRouterState,
@@ -56,6 +58,7 @@ import {
   loadSenderAllowlist,
   shouldDropMessage,
 } from './sender-allowlist.js';
+import { CronExpressionParser } from 'cron-parser';
 import { startSchedulerLoop } from './task-scheduler.js';
 import { Channel, NewMessage, RegisteredGroup } from './types.js';
 import { logger } from './logger.js';
@@ -210,11 +213,18 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
   await channel.setTyping?.(chatJid, true);
 
   // Send a quick acknowledgment so the user knows Milka is working
-  const acks = ['On it!', 'Working on it...', 'Got it, one sec...', 'Let me look into that...'];
+  const acks = [
+    'On it!',
+    'Working on it...',
+    'Got it, one sec...',
+    'Let me look into that...',
+  ];
   const ack = acks[Math.floor(Math.random() * acks.length)];
-  channel.sendMessage(chatJid, ack).catch((err) =>
-    logger.warn({ chatJid, err }, 'Failed to send acknowledgment'),
-  );
+  channel
+    .sendMessage(chatJid, ack)
+    .catch((err) =>
+      logger.warn({ chatJid, err }, 'Failed to send acknowledgment'),
+    );
 
   let hadError = false;
   let outputSentToUser = false;
@@ -454,6 +464,68 @@ async function startMessageLoop(): Promise<void> {
   }
 }
 
+const EMAIL_PROCESSOR_TASK_ID = 'system:email-processor';
+const EMAIL_PROCESSOR_PROMPT = `You are running a scheduled email check. Process all three email accounts for new unread emails.
+
+1. Read /workspace/global/email-rules.md for triage rules
+2. Read /workspace/global/email-log.md to check what's already been processed
+3. Check each account for unread primary emails:
+   - Chip's email (mcp__gmail__search_emails or mcp__gmail__list_emails)
+   - Joni's personal email (mcp__gmail_joni__search_emails or mcp__gmail_joni__list_emails)
+   - Joni's work email (mcp__gmail_joni_work__search_emails or mcp__gmail_joni_work__list_emails)
+4. For each new email, apply the rules: classify, extract tasks/events/shopping items
+5. Write extracted items to /workspace/global/tasks.md, /workspace/global/shopping.md
+6. Create calendar events via mcp__calendar__create_event where appropriate
+7. Log each processed email in /workspace/global/email-log.md
+8. Send a single summary message to the user with all actions taken
+9. If nothing actionable was found across all accounts, stay quiet — don't send a message`;
+
+/**
+ * Bootstrap system-managed scheduled tasks.
+ * Ensures critical recurring tasks exist in the database.
+ */
+function bootstrapSystemTasks(): void {
+  // Find the main group JID for the email processor
+  const mainEntry = Object.entries(registeredGroups).find(
+    ([, g]) => g.isMain === true,
+  );
+  if (!mainEntry) {
+    logger.debug('No main group registered, skipping system task bootstrap');
+    return;
+  }
+  const mainJid = mainEntry[0];
+  const mainFolder = mainEntry[1].folder;
+
+  // Email processor: runs every 30 minutes
+  const existing = getTaskById(EMAIL_PROCESSOR_TASK_ID);
+  if (!existing) {
+    const nextRun = CronExpressionParser.parse('*/30 * * * *', {
+      tz: TIMEZONE,
+    })
+      .next()
+      .toISOString();
+
+    createTask({
+      id: EMAIL_PROCESSOR_TASK_ID,
+      group_folder: mainFolder,
+      chat_jid: mainJid,
+      prompt: EMAIL_PROCESSOR_PROMPT,
+      schedule_type: 'cron',
+      schedule_value: '*/30 * * * *',
+      context_mode: 'group',
+      next_run: nextRun,
+      status: 'active',
+      created_at: new Date().toISOString(),
+    });
+    logger.info('Bootstrapped email processor scheduled task (every 30 min)');
+  } else if (existing.status !== 'active') {
+    logger.debug(
+      { status: existing.status },
+      'Email processor task exists but is not active — respecting user override',
+    );
+  }
+}
+
 /**
  * Startup recovery: check for unprocessed messages in registered groups.
  * Handles crash between advancing lastTimestamp and processing messages.
@@ -656,6 +728,7 @@ async function main(): Promise<void> {
     },
   });
   queue.setProcessMessagesFn(processGroupMessages);
+  bootstrapSystemTasks();
   recoverPendingMessages();
   startMessageLoop().catch((err) => {
     logger.fatal({ err }, 'Message loop crashed unexpectedly');

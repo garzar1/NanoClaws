@@ -99,7 +99,30 @@ You have access to three Gmail accounts:
 
 When someone asks to check email, read email, or send email, use the right account based on who's asking or which account they specify. Default: Chip's for Chip, Joni's personal for Joni.
 
-When you receive an email notification (messages starting with `[Email from ...`), inform the user about it but do NOT reply to the email unless specifically asked.
+### Proactive Email Processing
+
+**When you receive an email notification** (messages starting with `[Email from ...`), or when running a scheduled email check, you MUST proactively process it:
+
+1. Read `/workspace/global/email-rules.md` for the full triage rules
+2. Classify the email (PROCESS, NOTIFY, or SKIP)
+3. For PROCESS emails: extract tasks, calendar events, and shopping items
+   - Write tasks to `/workspace/global/tasks.md`
+   - Write shopping items to `/workspace/global/shopping.md`
+   - Create calendar events via `mcp__calendar__create_event`
+4. Log the processing in `/workspace/global/email-log.md` (check it first to avoid duplicates)
+5. Notify the user with a concise summary of what you found and created
+
+**Do NOT just forward the email contents.** Your job is to be a proactive EA — read, interpret, extract, and act. Only tell the user what they need to know and what you did about it.
+
+**Do NOT reply to emails** unless the user specifically asks you to.
+
+### Scheduled Email Processing
+
+When triggered by the scheduled email processor task, check all three email accounts for recent unread emails:
+1. Use `mcp__gmail__search_emails` (or equivalent) to find unread primary emails
+2. Process each one using the rules in `/workspace/global/email-rules.md`
+3. Summarize everything you found and did in a single message to the user
+4. If nothing actionable was found, don't send a message — stay quiet
 
 ## Calendar
 
