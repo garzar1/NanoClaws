@@ -27,6 +27,10 @@ interface ContainerInput {
   isMain: boolean;
   isScheduledTask?: boolean;
   assistantName?: string;
+  /** Override the model used by the agent SDK (e.g. 'haiku', 'sonnet', 'opus'). */
+  model?: string;
+  /** Override the effort level ('low', 'medium', 'high', 'max'). */
+  effort?: 'low' | 'medium' | 'high' | 'max';
 }
 
 interface ContainerOutput {
@@ -389,12 +393,21 @@ async function runQuery(
     log(`Additional directories: ${extraDirs.join(', ')}`);
   }
 
+  if (containerInput.model) {
+    log(`Model override: ${containerInput.model}`);
+  }
+  if (containerInput.effort) {
+    log(`Effort override: ${containerInput.effort}`);
+  }
+
   for await (const message of query({
     prompt: stream,
     options: {
       cwd: '/workspace/group',
       additionalDirectories: extraDirs.length > 0 ? extraDirs : undefined,
       resume: sessionId,
+      ...(containerInput.model ? { model: containerInput.model } : {}),
+      ...(containerInput.effort ? { effort: containerInput.effort } : {}),
       resumeSessionAt: resumeAt,
       systemPrompt: globalClaudeMd
         ? { type: 'preset' as const, preset: 'claude_code' as const, append: globalClaudeMd }

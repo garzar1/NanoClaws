@@ -42,6 +42,10 @@ export interface ContainerInput {
   isMain: boolean;
   isScheduledTask?: boolean;
   assistantName?: string;
+  /** Override the model used by the agent SDK (e.g. 'haiku', 'sonnet', 'opus'). */
+  model?: string;
+  /** Override the effort level ('low', 'medium', 'high', 'max'). */
+  effort?: 'low' | 'medium' | 'high' | 'max';
 }
 
 export interface ContainerOutput {

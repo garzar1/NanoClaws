@@ -61,6 +61,7 @@ import {
   shouldDropMessage,
 } from './sender-allowlist.js';
 import { CronExpressionParser } from 'cron-parser';
+import { classifyMessage } from './model-router.js';
 import { startSchedulerLoop } from './task-scheduler.js';
 import { Channel, NewMessage, RegisteredGroup } from './types.js';
 import { logger } from './logger.js';
@@ -186,17 +187,30 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
 
   const prompt = formatMessages(missedMessages, TIMEZONE);
 
+  // Classify the last message to pick the right model
+  const lastMessageContent =
+    missedMessages[missedMessages.length - 1]?.content || '';
+  const routing = classifyMessage(lastMessageContent);
+  const isLite = routing.model === 'haiku';
+
+  logger.info(
+    {
+      group: group.name,
+      messageCount: missedMessages.length,
+      model: routing.model || 'default',
+      effort: routing.effort,
+      reason: routing.reason,
+      pattern: routing.matchedPattern,
+    },
+    isLite ? 'Processing messages (lite)' : 'Processing messages',
+  );
+
   // Advance cursor so the piping path in startMessageLoop won't re-fetch
   // these messages. Save the old cursor so we can roll back on error.
   const previousCursor = lastAgentTimestamp[chatJid] || '';
   lastAgentTimestamp[chatJid] =
     missedMessages[missedMessages.length - 1].timestamp;
   saveState();
-
-  logger.info(
-    { group: group.name, messageCount: missedMessages.length },
-    'Processing messages',
-  );
 
   // Track idle timer for closing stdin when agent is idle
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -214,24 +228,30 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
 
   await channel.setTyping?.(chatJid, true);
 
-  // Send a quick acknowledgment so the user knows Milka is working
-  const acks = [
-    'On it!',
-    'Working on it...',
-    'Got it, one sec...',
-    'Let me look into that...',
-  ];
-  const ack = acks[Math.floor(Math.random() * acks.length)];
-  channel
-    .sendMessage(chatJid, ack)
-    .catch((err) =>
-      logger.warn({ chatJid, err }, 'Failed to send acknowledgment'),
-    );
+  // Only send ack for full agent (lite is fast enough to not need it)
+  if (!isLite) {
+    const acks = [
+      'On it!',
+      'Working on it...',
+      'Got it, one sec...',
+      'Let me look into that...',
+    ];
+    const ack = acks[Math.floor(Math.random() * acks.length)];
+    channel
+      .sendMessage(chatJid, ack)
+      .catch((err) =>
+        logger.warn({ chatJid, err }, 'Failed to send acknowledgment'),
+      );
+  }
 
   let hadError = false;
   let outputSentToUser = false;
 
-  const output = await runAgent(group, prompt, chatJid, async (result) => {
+  const output = await runAgent(
+    group,
+    prompt,
+    chatJid,
+    async (result) => {
     // Streaming output callback — called for each agent result
     if (result.result) {
       const raw =
@@ -256,7 +276,9 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
     if (result.status === 'error') {
       hadError = true;
     }
-  });
+  },
+    { model: routing.model, effort: routing.effort },
+  );
 
   await channel.setTyping?.(chatJid, false);
   if (idleTimer) clearTimeout(idleTimer);
@@ -289,6 +311,7 @@ async function runAgent(
   prompt: string,
   chatJid: string,
   onOutput?: (output: ContainerOutput) => Promise<void>,
+  routingOverrides?: { model?: string; effort?: 'low' | 'medium' | 'high' | 'max' },
 ): Promise<'success' | 'error'> {
   const isMain = group.isMain === true;
   const sessionId = sessions[group.folder];
@@ -339,6 +362,8 @@ async function runAgent(
         chatJid,
         isMain,
         assistantName: ASSISTANT_NAME,
+        ...(routingOverrides?.model ? { model: routingOverrides.model } : {}),
+        ...(routingOverrides?.effort ? { effort: routingOverrides.effort } : {}),
       },
       (proc, containerName) =>
         queue.registerProcess(chatJid, proc, containerName, group.folder),
